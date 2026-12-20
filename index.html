@@ -1523,10 +1523,44 @@ $("#btnNotif").onclick=async()=>{
   const p=await Notification.requestPermission();
   alert(p==="granted"?"Listo 🌸 Te avisaré a la hora de tus recordatorios si la app está abierta o instalada."
     :"No se permitió. Puedes activarlo en los ajustes del navegador para esta página.");};
-function avisar(titulo,cuerpo){
-  if("Notification" in window&&Notification.permission==="granted")
-    new Notification("🌸 "+titulo,{body:cuerpo});
-  else alert("🌸 "+titulo+"\n"+cuerpo);}
+async function avisar(titulo,cuerpo){
+  /* En Android Chrome, new Notification() puede fallar aunque haya permiso:
+     ahí el aviso debe salir por el service worker. Si no hay service worker
+     (archivo suelto, sin subir a Firebase), se muestra el aviso en pantalla
+     para que nunca se pierda en silencio. */
+  if("Notification" in window&&Notification.permission==="granted"){
+    try{
+      if("serviceWorker" in navigator){
+        const reg=await navigator.serviceWorker.getRegistration();
+        if(reg&&reg.showNotification){
+          await reg.showNotification("🌸 "+titulo,{body:cuerpo,tag:"agenda-proposito"});
+          return "notificacion";
+        }
+      }
+      new Notification("🌸 "+titulo,{body:cuerpo});
+      return "notificacion";
+    }catch(e){/* sigue al aviso en pantalla */}
+  }
+  alert("🌸 "+titulo+"\n"+cuerpo);
+  return "pantalla";
+}
+const btnProbarNotif=$("#btnProbarNotif");
+if(btnProbarNotif)btnProbarNotif.onclick=async()=>{
+  const estado=$("#estadoNotif");
+  if(!("Notification" in window)){
+    if(estado)estado.textContent="Este navegador no permite notificaciones; te muestro el aviso en pantalla.";
+    await avisar("Prueba de aviso","Si ves esto, tu agenda sí te puede avisar en pantalla 🌸");
+    return;
+  }
+  let permiso=Notification.permission;
+  if(permiso==="default")permiso=await Notification.requestPermission();
+  const como=await avisar("Prueba de aviso","Si ves esto, tu agenda sí te puede avisar 🌸");
+  if(estado)estado.textContent=como==="notificacion"
+    ?"✓ Salió como notificación del celular."
+    :(permiso==="granted"
+      ?"Salió en pantalla: en este archivo suelto Android no deja notificación emergente; eso queda al subirla a Firebase."
+      :"Salió en pantalla porque el permiso de notificaciones no está activado.");
+};
 function revisarAvisos(){
   const ahora=new Date(),f=iso(ahora),hm=pad(ahora.getHours())+":"+pad(ahora.getMinutes());
   let cambio=false;
@@ -1540,7 +1574,8 @@ function revisarAvisos(){
   db.events.forEach(e=>{if(e.remind&&!e.done&&!e.notified&&e.date===f&&e.time&&e.time<=hm){
     e.notified=true;cambio=true;avisar("Tu actividad",e.title+" · "+horaTxt(e.time));}});
   if(cambio){save();render();}}
-setInterval(revisarAvisos,30000);
+setInterval(revisarAvisos,15000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)revisarAvisos();});
 
 /* ===== Metas ===== */
 function renderMetas(){
